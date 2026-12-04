@@ -75,6 +75,23 @@ export interface AgentConnection {
     cwd: string,
     mcpServers?: McpServerConfig[]
   ): Promise<SessionRecord>;
+  /**
+   * 恢复一个持久化会话（ACP `session/resume`）。
+   *
+   * 与 `loadSession`（`session/load`，重放历史）是两种协议方法：只实现 resume 的 agent
+   * （如 DeepSeek Harness）不能走 load。可选——只有声明了该能力的连接才实现。
+   */
+  resumeSession?(
+    sessionId: string,
+    cwd: string,
+    mcpServers?: McpServerConfig[]
+  ): Promise<SessionRecord>;
+  /**
+   * 关闭会话并释放其资源（ACP `session/close`）。
+   *
+   * 可选：agent 在 initialize 里没有广告 `sessionCapabilities.close` 时不调用。
+   */
+  closeSession?(sessionId: string): Promise<void>;
   sendPrompt(sessionId: string, message: string): Promise<TurnController>;
   cancel(sessionId: string): Promise<void>;
 

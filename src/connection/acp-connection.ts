@@ -188,6 +188,23 @@ export class AcpConnection implements AgentConnection {
     return { sessionId };
   }
 
+  async resumeSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerConfig[] = []
+  ): Promise<SessionRecord> {
+    if (!this.sdkConn) throw new TransportError("Not connected");
+    // SDK 0.19 提供的是 unstable_resumeSession，对应 ACP 的 session/resume；
+    // 它与 loadSession 不同：恢复持久化会话而不重放历史。
+    await this.sdkConn.unstable_resumeSession({ sessionId, cwd, mcpServers });
+    return { sessionId };
+  }
+
+  async closeSession(sessionId: string): Promise<void> {
+    if (!this.sdkConn) throw new TransportError("Not connected");
+    await this.sdkConn.unstable_closeSession({ sessionId });
+  }
+
   async sendPrompt(sessionId: string, message: string): Promise<TurnController> {
     if (!this.sdkConn) throw new TransportError("Not connected");
 
