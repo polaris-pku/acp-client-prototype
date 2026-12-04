@@ -302,19 +302,28 @@ TERMINAL_TEST_AGENT=gemini pnpm terminal-test
 
 ## Supported Adapters
 
-| Agent           | Connection | Auth Strategy    | Description                             |
-| --------------- | ---------- | ---------------- | --------------------------------------- |
-| **gemini**      | `acp`      | `auto`           | Google Gemini via `gemini-cli`          |
-| **claude**      | `acp`      | `auto`           | Anthropic Claude via `claude-agent-acp` |
-| **copilot**     | `acp`      | `none`           | GitHub Copilot via `@github/copilot`    |
-| **codex**       | `acp`      | `auto`           | OpenAI Codex via `codex-acp`            |
-| **kimi**        | `acp`      | `auto`           | Moonshot Kimi Code via `kimi-code`      |
-| **opencode**    | `acp`      | `pre-configured` | OpenCode AI via `opencode-ai`           |
-| **goose**       | `acp`      | `pre-configured` | Block/Square Goose via `goose`          |
-| **kiro**        | `acp`      | `pre-configured` | AWS Kiro AI via `kiro-cli`              |
-| **codebuddy**   | `acp`      | `auto`           | Tencent CodeBuddy via `codebuddy-code`  |
-| **aider**       | `pty`      | `pre-configured` | AI coding assistant via PTY fallback    |
-| **mock-driver** | `acp`      | `none`           | Local ACP mock driver used by tests     |
+| Agent           | Connection | Auth Strategy    | Description                              |
+| --------------- | ---------- | ---------------- | ---------------------------------------- |
+| **gemini**      | `acp`      | `auto`           | Google Gemini via `gemini-cli`           |
+| **claude**      | `acp`      | `auto`           | Anthropic Claude via `claude-agent-acp`  |
+| **copilot**     | `acp`      | `none`           | GitHub Copilot via `@github/copilot`     |
+| **codex**       | `acp`      | `auto`           | OpenAI Codex via `codex-acp`             |
+| **kimi**        | `acp`      | `auto`           | Moonshot Kimi Code via `kimi-code`       |
+| **opencode**    | `acp`      | `pre-configured` | OpenCode AI via `opencode-ai`            |
+| **goose**       | `acp`      | `pre-configured` | Block/Square Goose via `goose`           |
+| **kiro**        | `acp`      | `pre-configured` | AWS Kiro AI via `kiro-cli`               |
+| **dsh**         | `acp`      | `none`           | DeepSeek Harness via `dsh --profile acp` |
+| **codebuddy**   | `acp`      | `auto`           | Tencent CodeBuddy via `codebuddy-code`   |
+| **aider**       | `pty`      | `pre-configured` | AI coding assistant via PTY fallback     |
+| **mock-driver** | `acp`      | `none`           | Local ACP mock driver used by tests      |
+
+`dsh` (DeepSeek Harness) speaks ACP v1 through its official `acp` profile. Two
+differences matter to callers: it implements `session/resume` but not
+`session/load`, so `AcpClient.reuseSession()` picks the method from the agent's
+advertised capabilities instead of the agent name; and `PromptResponse` carries
+no usage — context occupation arrives as `usage_update`, while billed tokens stay
+in DSH's own session logs. Its ACP profile reserves stdout for protocol frames,
+so any diagnostics go to stderr.
 
 ---
 
@@ -398,6 +407,8 @@ Contract:
 | `GEMINI_API_KEY`       | API key for Gemini adapter                                                                       |
 | `ANTHROPIC_API_KEY`    | API key for Claude adapter                                                                       |
 | `OPENAI_API_KEY`       | API key for Codex/Aider                                                                          |
+| `DEEPSEEK_API_KEY`     | API key for DeepSeek Harness (`dsh`)                                                             |
+| `DSH_HOME`             | DeepSeek Harness home directory (defaults to `~/.dsh`; holds profiles, credentials and sessions) |
 | `COPILOT_GITHUB_TOKEN` | GitHub Token with Copilot access for Copilot adapter (supports GH_TOKEN as fallback)             |
 
 ### OpenAI Codex Local Configuration (`CODEX_HOME`)
