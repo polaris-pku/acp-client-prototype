@@ -48,6 +48,8 @@ export class AcpClient extends EventEmitter {
   private authMethods: any[] = [];
   private currentSession: SessionInfo | null = null;
   private abortController: AbortController | null = null;
+  /** initialize 自报的能力，用来选会话复用方式与 close 支持。 */
+  private initializeResult?: InitializeResult;
 
   private status: ClientState = "disconnected";
 
@@ -183,6 +185,7 @@ export class AcpClient extends EventEmitter {
 
     this.initialized = true;
     this.authMethods = result.authMethods || [];
+    this.initializeResult = result;
     this.abortController = new AbortController();
 
     this.emit("post:initialize", { point: "post:initialize", agentId, data: result });
@@ -312,6 +315,81 @@ export class AcpClient extends EventEmitter {
     return this.currentSession;
   }
 
+  /**
+   * 复用已有会话，按 agent 自报能力选协议方法。
+   *
+   * ACP v1 标准只有 `session/load`（重放历史）；较新的 `session/resume` 只恢复持久化
+   * 会话、不重放历史。DeepSeek Harness 只实现后者，Claude 只实现前者，所以这里按
+   * `initialize` 的 agentCapabilities 选路，而不是按 agent 名字猜：
+   * - 明确广告 `sessionCapabilities.resume` 且没有 `loadSession: true` → `session/resume`；
+   * - 其余保持历史行为（`session/load`），兼容尚未广告能力的老 agent。
+   */
+  async reuseSession(
+    sessionId: string,
+    cwd: string,
+    mcpServers: McpServerConfig[] = []
+  ): Promise<SessionInfo> {
+    this.ensureInitialized();
+    if (!this.authenticated) await this.authenticate();
+    if (this.sessionReuseMode() === "load") {
+      return this.loadSession(sessionId, cwd, mcpServers);
+    }
+
+    const agentId = this.adapter.agentId;
+    this.emit("pre:session:load", {
+      point: "pre:session:load",
+      agentId,
+      data: { sessionId, cwd, mode: "resume" },
+    });
+
+    const extensionMcpServers = await this.getExtensionMcpServers();
+    const record = await this.connection.resumeSession?.(sessionId, cwd, [
+      ...mcpServers,
+      ...extensionMcpServers,
+    ]);
+    if (!record) {
+      throw new SessionError(`Agent ${agentId} does not implement session/resume`);
+    }
+    this.currentSession = {
+      sessionId: record.sessionId,
+      cwd,
+      agentId,
+    };
+
+    this.emit("post:session:load", {
+      point: "post:session:load",
+      agentId,
+      data: this.currentSession,
+    });
+    this.setState("ready");
+    return this.currentSession;
+  }
+
+  /**
+   * 关闭会话并释放其资源。
+   *
+   * agent 没有广告 `sessionCapabilities.close` 时静默跳过——按协议，该方法只在广告后
+   * 才可用。调用方在收尾阶段用它让 agent 落盘（例如 DSH 的会话日志 flush），
+   * 失败不应吞掉后续的 shutdown。
+   */
+  async closeSession(sessionId: string): Promise<void> {
+    if (this.initializeResult?.agentCapabilities?.sessionCapabilities?.close === undefined) {
+      return;
+    }
+    await this.connection.closeSession?.(sessionId);
+  }
+
+  private sessionReuseMode(): "load" | "resume" {
+    const capabilities = this.initializeResult?.agentCapabilities;
+    if (
+      capabilities?.sessionCapabilities?.resume !== undefined &&
+      capabilities.loadSession !== true
+    ) {
+      return "resume";
+    }
+    return "load";
+  }
+
   async sendPrompt(message: string): Promise<TurnController> {
     this.ensureInitialized();
     if (!this.currentSession) throw new SessionError("No active session");
@@ -380,6 +458,7 @@ export class AcpClient extends EventEmitter {
     this.initialized = false;
     this.authenticated = false;
     this.currentSession = null;
+    this.initializeResult = undefined;
     this.abortController = null;
     this.setState("disconnected");
   }

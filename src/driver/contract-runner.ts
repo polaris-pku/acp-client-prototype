@@ -190,10 +190,12 @@ async function runContractPrompt(
 
     // create 与 load 的成本形态不同（load 要重放历史），而是否复用会话正是本次
     // 归因要回答的问题之一，所以用 meta.mode 而不是拆成两个段名。
+    // reuseSession 会按 agent 自报能力选 session/load 或 session/resume，两者都记 "load"，
+    // 保持这条 `driver.phase` 的既有时段语义不变。
     const sessionMode = input.session_id ? "load" : "create";
     const session = await runPhase("session", { mode: sessionMode }, () =>
       input.session_id
-        ? acpClient.loadSession(input.session_id, workspace, mcpServers)
+        ? acpClient.reuseSession(input.session_id, workspace, mcpServers)
         : acpClient.createSession(workspace, mcpServers)
     );
     sessionId = session.sessionId;
@@ -278,7 +280,16 @@ async function runContractPrompt(
     const closing = client;
     if (closing) {
       try {
-        await runPhase("shutdown", {}, () => closing.shutdown());
+        await runPhase("shutdown", {}, async () => {
+          // 先按协议关闭会话（agent 广告了 session/close 才发），再杀进程树。
+          // 顺序反了会让只靠 close 落盘的 agent（DeepSeek Harness）丢掉会话日志尾部；
+          // close 失败也必须继续 shutdown，收尾阶段不能因为一步失败而漏掉进程清理。
+          try {
+            if (sessionId) await closing.closeSession(sessionId);
+          } finally {
+            await closing.shutdown();
+          }
+        });
       } catch (shutdownError) {
         process.stderr.write(`[driver:run] shutdown failed: ${errorMessage(shutdownError)}\n`);
       }
